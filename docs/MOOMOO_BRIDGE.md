@@ -20,6 +20,11 @@ Re-check them: Moomoo changes quote rights, quotas and prices.
 | Quotas | Subscription and historical-candle quotas apply and depend on the account. Malaysia-specific values were not verified. The bridge uses snapshots for live quotes (no subscription) and one history request per Fetch. |
 | Account | You need a Moomoo account (the documentation says a trading account is no longer required just to log in to OpenD). |
 
+**Staying free.** The bridge, the Moomoo SDK and EquityLens charge nothing, and the bridge contains no code that buys
+or orders anything. If OpenD or the bridge reports that you have no quote right for Bursa, you do not have to buy one:
+import end-of-day CSV files instead. Moomoo's own pages disagreed on 2026-11-30 about whether Bursa quotes are
+available through the API at all.
+
 Malaysia support in OpenAPI is recent: Moomoo's changelog lists Singapore, Malaysia and Japan stock
 market data in OpenD 10.7.6708 (2026-06-04).
 
@@ -44,6 +49,8 @@ front-end code is unsafe, and browser (CORS) access was not verified, so this pr
 2. `pip install moomoo-api` (the SDK) with Python 3.9 or newer.
 3. From the repository folder: `python3 bridge/moomoo_bridge.py serve`
    Try it first without an account: `python3 bridge/moomoo_bridge.py serve --mock` (synthetic data, clearly labelled).
+   On Windows type `python` instead of `python3`, so that `pip` and the script use the same Python.
+   If OpenD is not running yet, the bridge still starts and keeps retrying; **Test connection** says OpenD is not connected.
 4. In EquityLens open **Settings → Moomoo local bridge**, tick *Use the Moomoo bridge* and press *Test connection*.
 5. Open a Bursa company page: **Fetch from Moomoo bridge** stores up to 3 years of daily bars (replacing that security's stored history); **Live quote** polls every 15 seconds while the page is open and shows today's price on the chart.
 

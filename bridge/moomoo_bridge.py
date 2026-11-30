@@ -30,6 +30,7 @@ import os
 import random
 import re
 import sys
+import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Dict, List, Optional, Sequence
 from urllib.parse import parse_qs, urlparse
@@ -45,6 +46,9 @@ DEFAULT_ORIGINS = (
     "http://127.0.0.1:4173",
 )
 LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
+# How long a request waits for OpenD before reporting it as unreachable. Keep it below the web
+# app's shortest timeout (6 s for /health) so the app receives the explanation.
+OPEND_WAIT_SECONDS = 4
 CODE_RE = re.compile(r"^[0-9A-Za-z]{1,12}$")
 MAX_SPAN_DAYS = 20 * 366
 
@@ -187,7 +191,11 @@ class MoomooBackend(Backend):
         self.sdk = sdk
         self.prefix = market_prefix.upper()
         self.host, self.port = host, port
-        self.ctx = sdk.OpenQuoteContext(host=host, port=port)
+        # By default the SDK blocks here, retrying forever, until OpenD answers, and every later call
+        # blocks the same way while OpenD is away. Connect in the background and bound each call, so
+        # the bridge always starts and can tell the app what is wrong. The SDK keeps reconnecting.
+        self.ctx = sdk.OpenQuoteContext(host=host, port=port, is_async_connect=True)
+        self.ctx.set_sync_query_connect_timeout(OPEND_WAIT_SECONDS)
 
     # Moomoo reports problems as text; map the common ones to stable codes the app can explain.
     @staticmethod
@@ -207,6 +215,9 @@ class MoomooBackend(Backend):
     def _symbol(self, code: str) -> str:
         return f"{self.prefix}.{code}"
 
+    def _offline_note(self, detail: Any) -> str:
+        return f"OpenD is not answering at {self.host}:{self.port}. Start OpenD and log in ({detail})"
+
     def health(self) -> Dict[str, Any]:
         info: Dict[str, Any] = {"connected": False}
         try:
@@ -215,9 +226,9 @@ class MoomooBackend(Backend):
                 info = {"connected": True, "quoteLoggedIn": bool(state.get("qot_logined")),
                         "serverVersion": state.get("server_ver")}
             else:
-                info["note"] = str(state)
+                info["note"] = self._offline_note(state)
         except Exception as exc:  # the SDK raises on a dead socket
-            info["note"] = str(exc)
+            info["note"] = self._offline_note(exc)
         return {"source": "moomoo", "marketPrefix": self.prefix, "opend": info}
 
     def candles(self, code: str, start: dt.date, end: dt.date) -> Dict[str, Any]:
@@ -396,20 +407,25 @@ def build_backend(args: argparse.Namespace) -> Backend:
 
 def cmd_serve(args: argparse.Namespace) -> int:
     backend = build_backend(args)
-    origins = list(DEFAULT_ORIGINS) + list(args.allow_origin or [])
-    server = make_server(backend, args.host, args.port, origins)
-    shown = args.host if ":" not in args.host else f"[{args.host}]"
-    print(f"EquityLens Moomoo bridge {VERSION} ({backend.name}, read-only) on http://{shown}:{args.port}")
-    if backend.name == "mock":
-        print("MOCK MODE: all data is synthetic. Do not use it for decisions.")
-    print("Allowed web origins:", ", ".join(origins))
-    print("Press Ctrl+C to stop.")
-    try:
+    server = None
+    try:  # the backend is closed on every way out, including a port that is already in use
+        origins = list(DEFAULT_ORIGINS) + list(args.allow_origin or [])
+        server = make_server(backend, args.host, args.port, origins)
+        shown = args.host if ":" not in args.host else f"[{args.host}]"
+        print(f"EquityLens Moomoo bridge {VERSION} ({backend.name}, read-only) on http://{shown}:{args.port}")
+        if backend.name == "mock":
+            print("MOCK MODE: all data is synthetic. Do not use it for decisions.")
+        print("Allowed web origins:", ", ".join(origins))
+        if isinstance(backend, MoomooBackend):
+            print(f"Connecting to OpenD at {backend.host}:{backend.port} in the background. Until it is running "
+                  "and logged in, the app reports it as unreachable.")
+        print("Press Ctrl+C to stop.", flush=True)
         server.serve_forever()
     except KeyboardInterrupt:
         print("\nStopped.")
     finally:
-        server.server_close()
+        if server is not None:
+            server.server_close()
         backend.close()
     return 0
 
@@ -424,11 +440,11 @@ def write_csv(path: str, bars: Sequence[Dict[str, Any]]) -> None:
 
 def cmd_export(args: argparse.Namespace) -> int:
     backend = build_backend(args)
-    end = parse_date(args.to, "to") if args.to else dt.date.today()
-    start = parse_date(args.start, "from") if args.start else end - dt.timedelta(days=3 * 365)
-    os.makedirs(args.out_dir, exist_ok=True)
     status = 0
     try:
+        end = parse_date(args.to, "to") if args.to else dt.date.today()
+        start = parse_date(args.start, "from") if args.start else end - dt.timedelta(days=3 * 365)
+        os.makedirs(args.out_dir, exist_ok=True)
         for code in args.codes:
             if not CODE_RE.match(code):
                 print(f"skip {code}: not a valid stock code", file=sys.stderr)
@@ -484,5 +500,22 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return 2
 
 
+def run() -> None:
+    """Command-line entry point: runs main() and then ends the process for certain."""
+    try:
+        status = main()
+    except KeyboardInterrupt:
+        status = 130
+    except Exception:
+        traceback.print_exc()
+        status = 1
+    sys.stdout.flush()
+    sys.stderr.flush()
+    # os._exit, not sys.exit: closing the SDK while it is still connecting can leave one of its
+    # threads waiting forever, and a normal exit would wait for that thread. By now the commands
+    # have closed their files and connections.
+    os._exit(status)
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    run()

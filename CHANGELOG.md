@@ -2,6 +2,12 @@
 
 All notable changes are recorded here. Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased]
+
+### Fixed
+- Moomoo bridge: it now starts when OpenD is not running or not logged in, instead of hanging before the web server opens. The app is told OpenD is unreachable (each request waits at most 4 seconds), and the connection is retried in the background
+- Moomoo bridge: the script now exits after Ctrl+C, a failed start (for example a port already in use) or a bad export date, even while the SDK is still trying to connect
+
 ## [0.3.0] - 2026-11-23
 
 ### Added

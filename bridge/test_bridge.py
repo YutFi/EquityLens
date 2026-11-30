@@ -8,10 +8,12 @@ import datetime as dt
 import http.client
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import threading
 import unittest
+import unittest.mock
 
 sys.path.insert(0, os.path.dirname(__file__))
 import moomoo_bridge as mb  # noqa: E402
@@ -44,15 +46,23 @@ class FakeSdk:
         outer = self
         self.calls = []
         self.kline_error = None
+        self.offline = None  # set to the SDK's error text to behave like OpenD being away
         self.snapshot_records = [{"last_price": 9.87, "prev_close_price": 9.8, "open_price": 9.81,
                                   "high_price": 9.9, "low_price": 9.79, "volume": 1234500,
                                   "update_time": "2026-11-23 10:30:00"}]
 
         class Ctx:
-            def __init__(self, host, port):
+            def __init__(self, host, port, is_async_connect=False):
+                # The real SDK's default blocks until OpenD answers, which would hang the bridge.
+                assert is_async_connect, "OpenQuoteContext must connect in the background"
                 outer.calls.append(("connect", host, port))
 
+            def set_sync_query_connect_timeout(self, timeout):
+                outer.calls.append(("timeout", timeout))
+
             def get_global_state(self):
+                if outer.offline:
+                    return outer.RET_ERROR, outer.offline
                 return outer.RET_OK, {"qot_logined": True, "server_ver": "10.9"}
 
             def request_history_kline(self, code, start=None, end=None, ktype=None, autype=None, max_count=1000, page_req_key=None):
@@ -74,6 +84,8 @@ class FakeSdk:
 
             def get_market_snapshot(self, codes):
                 outer.calls.append(("snapshot", tuple(codes)))
+                if outer.offline:
+                    return outer.RET_ERROR, outer.offline
                 return outer.RET_OK, Frame(outer.snapshot_records)
 
             def close(self):
@@ -228,6 +240,34 @@ class MoomooBackendTests(unittest.TestCase):
         self.assertTrue(body["opend"]["connected"])
         self.assertEqual(body["marketPrefix"], "MY")
 
+    def test_every_call_has_a_bounded_wait_for_opend(self):
+        waits = [c[1] for c in self.sdk.calls if c[0] == "timeout"]
+        self.assertEqual(waits, [mb.OPEND_WAIT_SECONDS])
+        self.assertLess(mb.OPEND_WAIT_SECONDS, 6)  # the web app gives /health 6 seconds
+
+    def test_opend_away_is_explained_by_health_and_quote(self):
+        for text in ("Connect timeout", "Connection closed"):
+            self.sdk.offline = text
+            status, _, body = self.s.get("/health")
+            self.assertEqual(status, 200, text)
+            self.assertFalse(body["opend"]["connected"])
+            self.assertIn("OpenD is not answering at 127.0.0.1:11111", body["opend"]["note"])
+            status, _, body = self.s.get("/quote?code=1155")
+            self.assertEqual((status, body["error"]["code"]), (503, "opend-unreachable"), text)
+
+    def test_failed_start_closes_the_connection(self):
+        args = mb.build_parser().parse_args(["serve"])
+        busy = unittest.mock.patch.object(mb, "make_server", side_effect=OSError("port in use"))
+        with unittest.mock.patch.object(mb, "build_backend", return_value=self.backend), busy:
+            with self.assertRaises(OSError):
+                mb.cmd_serve(args)
+        self.assertIn(("close",), self.sdk.calls)
+
+    def test_export_with_a_bad_date_closes_the_connection(self):
+        with unittest.mock.patch.object(mb, "build_backend", return_value=self.backend):
+            self.assertEqual(mb.main(["export", "1155", "--from", "yesterday"]), 2)
+        self.assertIn(("close",), self.sdk.calls)
+
     def test_missing_sdk_gives_install_hint(self):
         saved = sys.modules.get("moomoo")
         sys.modules["moomoo"] = None  # makes `import moomoo` raise ImportError
@@ -257,6 +297,24 @@ class CliTests(unittest.TestCase):
             self.assertEqual(rows[0], ["Date", "Open", "High", "Low", "Close", "Volume"])
             self.assertGreater(len(rows), 15)
             dt.datetime.strptime(rows[1][0], "%Y-%m-%d")
+
+    def test_script_exits_even_if_an_sdk_thread_is_stuck(self):
+        # Mimics the real SDK when it is closed mid-connect: a non-daemon thread that never ends.
+        stuck_sdk = (
+            "import threading\n"
+            "class OpenQuoteContext:\n"
+            "    def __init__(self, host, port, is_async_connect=False):\n"
+            "        threading.Thread(target=threading.Event().wait).start()\n"
+            "    def set_sync_query_connect_timeout(self, timeout): pass\n"
+            "    def close(self): pass\n")
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "moomoo.py"), "w", encoding="utf-8") as fh:
+                fh.write(stuck_sdk)
+            env = dict(os.environ, PYTHONPATH=d, PYTHONDONTWRITEBYTECODE="1")
+            done = subprocess.run([sys.executable, mb.__file__, "export", "1155", "--from", "yesterday"],
+                                  env=env, capture_output=True, text=True, timeout=20)
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("'from' must be a date", done.stderr)
 
     def test_export_skips_invalid_code(self):
         with tempfile.TemporaryDirectory() as d:
