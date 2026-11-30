@@ -4,6 +4,9 @@ All notable changes are recorded here. Format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Removed
+- The Moomoo local bridge and everything that connected EquityLens to Moomoo: the script, the Settings panel, the **Fetch from Moomoo bridge** and **Live quote** buttons, the client code, its tests and its documentation. EquityLens no longer contacts Moomoo or a local address. Price history already stored in a browser is left as it is. The earlier entries below are kept as history
+
 ### Fixed
 - Moomoo bridge: it now starts when OpenD is not running or not logged in, instead of hanging before the web server opens. The app is told OpenD is unreachable (each request waits at most 4 seconds), and the connection is retried in the background
 - Moomoo bridge: the script now exits after Ctrl+C, a failed start (for example a port already in use) or a bad export date, even while the SDK is still trying to connect

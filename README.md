@@ -20,10 +20,9 @@ New here? Go to [How to use it](#how-to-use-it) for a five-minute walkthrough.
 
 1. **Your own price data**: import daily OHLCV CSV files you are entitled to use. Stored only in your browser.
 2. **Your own financial statements**: type them in from a company's published report, or import a CSV (template provided). Labelled "entered by you", never verified.
-3. **Optional: Moomoo local bridge** (Settings). A read-only script on your computer serves daily candles and a live quote from your own Moomoo account to the app. The API is free, but market data needs the quote right on your account. **Experimental and untested against a live account.** See [docs/MOOMOO_BRIDGE.md](docs/MOOMOO_BRIDGE.md).
-4. **Optional: your own EODHD key** (Settings). Adds a *Fetch from EODHD* button for Bursa companies. **Experimental and untested live**: the build environment could not reach eodhd.com, so CORS and free-plan Bursa coverage are unconfirmed. If it fails you get a plain explanation and CSV import still works.
-5. **Synthetic demo data**: fictional companies with generated prices *and generated statements* so every page can be explored. Always labelled synthetic, never presented as market data.
-6. **An unverified seed directory** of well-known Bursa names (code and name only; not the official listing).
+3. **Optional: your own EODHD key** (Settings). Adds a *Fetch from EODHD* button for Bursa companies. **Experimental and untested live**: the build environment could not reach eodhd.com, so CORS and free-plan Bursa coverage are unconfirmed. If it fails you get a plain explanation and CSV import still works.
+4. **Synthetic demo data**: fictional companies with generated prices *and generated statements* so every page can be explored. Always labelled synthetic, never presented as market data.
+5. **An unverified seed directory** of well-known Bursa names (code and name only; not the official listing).
 
 Nothing in the app is labelled "verified".
 
@@ -64,7 +63,7 @@ The app starts empty on purpose: it shows only data you load and never invents p
 3. Choose the CSV file, or paste the text, then press **Import**. The report shows any rejected rows; nothing is repaired or invented.
 4. Open **Company Research** and click the company. Use the range buttons (1M to MAX) and Daily/Weekly/Monthly to change the chart.
 
-You can also use the Moomoo bridge or an EODHD key to fetch prices (see below), but CSV import always works.
+You can also use your own EODHD key to fetch prices (see below), but CSV import always works.
 
 ### 3. Add financial statements (for ratios, health score and valuation)
 
@@ -95,8 +94,7 @@ Header controls: **Beginner / Advanced** (more detail), light/dark theme, and th
 
 Things to know on iPhone:
 
-- **Live Moomoo data is not possible on a phone.** Moomoo's OpenD gateway runs only on Windows, Mac and Linux, and the Moomoo phone app cannot share data with other apps. The Moomoo bridge section in Settings says so and is switched off on iOS.
-- **Carry data from a computer to your phone:** set up the bridge on a computer, fetch prices, press **Settings → Export backup**, send the file to your phone (AirDrop or iCloud Drive), then **Settings → Restore from backup** on the phone. You get the prices as of the moment you exported, not live.
+- **Carry data from a computer to your phone:** load prices on a computer, press **Settings → Export backup**, send the file to your phone (AirDrop or iCloud Drive), then **Settings → Restore from backup** on the phone. You get the prices as of the moment you exported, not live.
 - **Safari can delete saved website data** if you do not visit for about a week; sites added to the Home Screen are treated differently. Export a backup regularly.
 - It needs an internet connection to open the first time and has no offline mode yet.
 - Not yet tested on a physical iPhone: layout was checked at iPhone screen sizes in a desktop browser only.
@@ -105,16 +103,8 @@ Things to know on iPhone:
 
 Everything is stored in your browser only, so clearing site data or using a private window removes it. Use **Settings → Export backup** regularly, and **Restore from backup** to bring it back on this or another device.
 
-### Optional: live-ish data
+### Optional: fetch prices
 
-- **Moomoo local bridge (experimental).** For daily candles and a live quote from your own Moomoo account.
-  1. Install and log in to Moomoo's OpenD on your computer and leave it running.
-  2. `pip install moomoo-api` (Python 3.9+).
-  3. In a terminal, from the EquityLens folder: `python3 bridge/moomoo_bridge.py serve` (add `--mock` to try it with synthetic data and no account).
-  4. In the app: **Settings → Moomoo local bridge**, tick **Use the Moomoo bridge**, press **Test connection**.
-  5. On a Bursa company page press **Fetch from Moomoo bridge** (stores up to 3 years of daily bars) and/or **Live quote** (updates the price every 15 seconds while the page is open).
-
-  Your account needs the quote right for Bursa data; if it does not, the app shows a "no quote right" message. Details, costs and limits: [`docs/MOOMOO_BRIDGE.md`](docs/MOOMOO_BRIDGE.md). If your browser blocks the connection, run `python3 bridge/moomoo_bridge.py export 1155 --out-dir moomoo_export` and import the CSV instead.
 - **EODHD key (experimental).** Paste your own key under **Settings → EODHD**; a **Fetch from EODHD** button then appears on Bursa company pages.
 
 ### Troubleshooting
@@ -123,11 +113,10 @@ Everything is stored in your browser only, so clearing site data or using a priv
 - *Import rejects rows:* check the date format and that Open/High/Low/Close are positive numbers; the report names the problem rows.
 - *"Not enough history" for a forecast:* forecasts need at least 150 daily bars.
 - *My data disappeared:* browser storage was cleared or you used a private window. Restore from a backup.
-- *Moomoo "could not reach the bridge":* check the script is running, the address in Settings matches, and allow your browser's prompt to access devices on your network. Otherwise use the CSV export.
 
 ## Set up on your own computer
 
-You need **Node.js 22 or newer** and **npm** (and optionally Python 3.9+ for the Moomoo bridge).
+You need **Node.js 22 or newer** and **npm**.
 
 ```bash
 git clone https://github.com/YutFi/EquityLens.git
@@ -143,7 +132,6 @@ npm test           # unit and smoke tests
 npm run typecheck  # TypeScript check
 npm run build      # production build in dist/
 npm run preview    # serve the production build locally
-python3 -m unittest discover -s bridge   # bridge tests (no account needed)
 ```
 
 More detail: [`docs/INSTALLATION.md`](docs/INSTALLATION.md) and [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md).
@@ -168,7 +156,6 @@ Make sure you have the right to use the data you import. Many vendors forbid red
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Structure, data model, provider adapters |
 | [`docs/DATA_PROVIDERS.md`](docs/DATA_PROVIDERS.md) | Source investigation and findings |
 | [`docs/DATA_LICENSING.md`](docs/DATA_LICENSING.md) | Licensing and redistribution notes |
-| [`docs/MOOMOO_BRIDGE.md`](docs/MOOMOO_BRIDGE.md) | Moomoo local bridge: costs, setup, safety, limits |
 | [`docs/FORMULAS.md`](docs/FORMULAS.md) | Every calculation currently implemented |
 | [`docs/FORECASTING.md`](docs/FORECASTING.md) | Forecasting methodology as implemented |
 | [`docs/INSTALLATION.md`](docs/INSTALLATION.md), [`DEVELOPMENT.md`](docs/DEVELOPMENT.md), [`DEPLOYMENT.md`](docs/DEPLOYMENT.md) | Setup, workflow, GitHub Pages |
